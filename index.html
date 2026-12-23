@@ -36,7 +36,13 @@ input { font:inherit; border:1px solid #c0c7d1; border-radius:8px; padding:8px 1
 .scin { display:flex; gap:6px; margin-top:10px; align-items:center; }
 .scin input { flex:1; }
 .scin label { color:var(--muted); font-size:14px; }
-#shelf { font-weight:600; }
+/* the rack, the shelf and the МВО in one line */
+.plf { display:flex; gap:8px; align-items:flex-end; }
+.plf .fld { flex:1 1 0; min-width:0; }
+.plf .fld.mv { flex:1.7 1 0; }
+.plt { min-height:17px; margin-top:2px; }
+#hr, #hp { font-weight:600; }
+#shx { padding:6px 10px; min-height:39px; }
 #msg { margin:10px 0 0; font-weight:600; color:var(--grn); }
 #msg:empty { display:none; }
 #msg.bad { color:var(--red); }
@@ -60,7 +66,8 @@ input { font:inherit; border:1px solid #c0c7d1; border-radius:8px; padding:8px 1
 .parts { margin:6px 0 0; padding:0; list-style:none; font-size:14px; max-height:96px; overflow:auto; }
 .fld { display:block; margin-top:8px; font-size:13px; color:var(--muted); }
 /* an iPhone enlarges the page when the letters of a field are smaller than 16 px */
-.fld input { display:block; width:100%; margin-top:2px; color:#1c2430; font-size:17px; }
+.fld input, .fld select { display:block; width:100%; margin-top:2px; color:#1c2430; font-size:17px; }
+select { font:inherit; border:1px solid #c0c7d1; border-radius:8px; padding:8px 6px; min-width:0; background:#fff; }
 .two { display:flex; gap:8px; }
 .two .fld:first-child { flex:3; }
 .two .fld:last-child { flex:1; }
@@ -83,7 +90,9 @@ footer .pri { flex:1; }
 <header><b id="ttl">Сканування етикеток 1С</b><div class="small" id="lnk"></div></header>
 <main>
 <div id="work">
-<div class="scin"><label for="shelf">Полиця</label><input id="shelf" maxlength="40" autocomplete="off" list="shl" placeholder="напр. Ст.2, необов'язково"><button id="shx" aria-label="Стерти полицю" hidden>×</button><datalist id="shl"></datalist></div>
+<div class="plf"><label class="fld">Стелаж №<input id="hr" maxlength="24" autocomplete="off" enterkeyhint="next" list="dl-r"></label><label class="fld">Полиця №<input id="hp" maxlength="10" autocomplete="off" enterkeyhint="done" list="dl-hp"></label><label class="fld mv" id="hmb" hidden>МВО<select id="hm"></select></label><button id="shx" aria-label="Стерти стелаж і полицю" hidden>×</button></div>
+<div class="small muted plt" id="ht"></div>
+<datalist id="dl-r"></datalist><datalist id="dl-hp"></datalist><datalist id="dl-cp"></datalist>
 <div class="scv" id="scbox"><video id="scv" playsinline muted></video><i></i><span id="scst"></span><button id="sclt" hidden>Ліхтарик</button></div>
 <div id="scno" hidden></div>
 <div class="scin"><input id="code" inputmode="numeric" maxlength="13" autocomplete="off" placeholder="Код 1С від руки, 7 цифр"><button id="add">Знайти</button></div>
@@ -100,8 +109,8 @@ footer .pri { flex:1; }
 // its own: it reads the labels of 1С, asks for the quantity and gives each count to the app (window.opener) at once; the app writes it to the table. There is
 // no data in this file: names and figures come from the app, from one tab of the browser to another, and nothing is sent anywhere else. What 1С has comes
 // only for an item that is counted already. A count stays in the storage of this device until the app says that it has it, so nothing is lost when the tab
-// of the app sleeps. The other end is the block «the page of scanning» of index.html of the app; foldEv, qParse, shelfOf, shelfKey are the same there.
-const V = 2;
+// of the app sleeps. The other end is the block «the page of scanning» of index.html of the app; foldEv, qParse and what works with places are the same there.
+const V = 3;
 const $ = s => document.querySelector(s);
 const esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c]));
 const NF = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 4 }), fmtN = v => NF.format(v);
@@ -111,11 +120,12 @@ const pad = n => String(n).padStart(2, '0');
 const fmtTs = ms => { const d = new Date(ms); return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 const BIG_Q = 1e6, GAP = 2000;
 
-// S.id: the inventory; items: code → [name, unit] of the report, null — the app has not told yet; cnt: code → [its parts [[id, quantity, shelf, who, when]], the
+// S.id: the inventory; items: code → [name, unit] of the report, null — the app has not told yet; cnt: code → [its parts [[id, quantity, shelf, who, when, МВО]], the
 // ID of its last event, what 1С has (null: it is not in the report), name, unit]; rows: the counts made here [{ id, inv, code, name, unit, q, how, ref, shelf,
 // seen, at, got: the app has it }]; wait, ask: IDs the app is writing, and those it needs an answer for; card: the item being counted { c, q, p: the shelf, nm, un,
-// fix: the ID of the count that is corrected }; on: the code counted last
-const S = { id: '', items: null, cnt: {}, rows: [], wait: [], ask: [], shut: false, who: '', T: null, net: false, shelf: '', shelves: [], card: null, on: '', peer: '', alive: 0, sent: 0,
+// fix: the ID of the count that is corrected, m: the МВО, mt: it was chosen by hand }; on: the code counted last; places: the names of the racks and shelves
+// [[rack, its name, shelf, its name]]; mvos: whom to choose from; known: code → whose the item was in the inventory before; mvo: whose things are counted now
+const S = { id: '', items: null, cnt: {}, rows: [], wait: [], ask: [], shut: false, who: '', T: null, net: false, shelf: '', shelves: [], places: [], mvos: [], known: {}, mvo: '', card: null, on: '', peer: '', alive: 0, sent: 0,
   seen: {}, sc: {}, stream: null, t: 0, wake: null };
 
 // ---- the storage of this device. All the pages of this address share it, so the keys begin with «inventScan.»
@@ -274,7 +284,7 @@ function foldEv(list) {
     if (v.how === 'off' || v.how === 'fix' || off[v.id]) return;
     if (v.how === 'set') parts = [];
     const x = fix[v.id] || v;
-    parts.push({ id: v.id, shelf: x.shelf, q: x.q, who: x.who, t: x.t, note: x.note, name: x.name, unit: x.unit, pend: !!(v.pend || x.pend) });
+    parts.push({ id: v.id, shelf: x.shelf, mvo: x.mvo, q: x.q, who: x.who, t: x.t, note: x.note, name: x.name, unit: x.unit, pend: !!(v.pend || x.pend) });
   });
   return parts;
 }
@@ -282,6 +292,47 @@ const shelfOf = v => String(v || '').replace(/\s*[,;|=]+\s*/g, ' ').replace(/\s+
 const shelfKey = v => low(v).replace(/[\s.,;]+/g, ' ').trim().replace(/(\D) /g, '$1').replace(/ (\D)/g, '$1');
 // a shelf that is there already is written the way it was written first
 const shelfSame = v => { const s = shelfOf(v), k = shelfKey(s); return s ? S.shelves.concat(S.rows.map(r => r.shelf)).filter(x => x && shelfKey(x) === k)[0] || s : ''; };
+// a place is one text, «Ст.2 п.3»; on the screen it is two fields: the rack and the shelf
+const placeOf = v => {
+  const t = shelfOf(v), m = /^(|.*?\d\s*|.*?\s)п(?:ол(?:иця)?)?(?:[\s.№]+|(?=\d))(\S+)$/i.exec(t);
+  return { r: (m ? m[1] : t).trim().replace(/^ст(?:елаж)?(?:[\s.№]+|(?=\d))/i, ''), s: m ? m[2] : '' };
+};
+const placeText = (r, s) => {
+  const a = placeOf(r), b = String(s || '').trim().replace(/^п(?:ол(?:иця)?)?(?:[\s.№]+|(?=\d))/i, '').replace(/\s+/g, '') || a.s;
+  return shelfOf((a.r ? (/^([a-zа-яіїєґ]{0,2}\d|[a-zа-яіїєґ]{1,2}$)/i.test(a.r) ? 'Ст.' : '') + a.r : '') + (b ? ' п.' + b : ''));
+};
+const noKey = v => low(v).replace(/\s+/g, '');
+// of several counts of one item — the one this place and this МВО belong to: it may be replaced alone
+const samePart = (parts, shelf, mvo) => {
+  const l = (shelf || mvo) && parts.length > 1 ? parts.filter(p => shelfKey(p.shelf) === shelfKey(shelf) && (!mvo || !p.mvo || p.mvo === mvo)) : [];
+  return l.length === 1 ? l[0] : null;
+};
+const partName = p => [p.shelf, p.mvo ? 'МВО ' + p.mvo : ''].filter(Boolean).join(', ');
+// the names of a place: [of the rack, of the shelf]
+function placeNames(text) {
+  const o = placeOf(text), l = S.places.filter(p => noKey(p[0]) === noKey(o.r)), a = o.r ? l.filter(p => p[1])[0] : null, b = o.s ? l.filter(p => noKey(p[2]) === noKey(o.s) && p[3])[0] : null;
+  return [a ? a[1] : '', b ? b[3] : ''];
+}
+const placeFull = text => { const n = placeNames(text).filter(Boolean).join(' · '); return text + (n ? ' (' + n + ')' : ''); };
+// for the lists under the fields: the racks, or the shelves of one rack: [[number, name]]
+function numbers(rack) {
+  const m = {}, put = (r, n, s, sn) => { if (rack === undefined ? !r : !s || noKey(r) !== noKey(rack)) return; const v = rack === undefined ? r : s, k = 'k' + noKey(v); m[k] = m[k] || [v, '']; if (rack === undefined ? n : sn) m[k][1] = rack === undefined ? n : sn; };
+  S.places.forEach(p => put(p[0], p[1], p[2], p[3]));
+  S.shelves.concat(S.rows.map(r => r.shelf)).forEach(t => { const o = placeOf(t); put(o.r, '', o.s, ''); });
+  return Object.keys(m).map(k => m[k]).sort((a, b) => a[0].localeCompare(b[0], 'uk', { numeric: true }));
+}
+const optN = l => l.map(x => '<option value="' + esc(x[0]) + '"' + (x[1] ? ' label="' + esc(x[0] + ' — ' + x[1]) + '"' : '') + '>').join('');
+const plGet = k => placeText($('#' + k + 'r').value, $('#' + k + 'p').value);
+function plSee(k) {
+  const text = plGet(k);
+  $('#dl-r').innerHTML = optN(numbers());
+  $('#dl-' + k + 'p').innerHTML = optN(numbers(placeOf(text).r));
+  $('#' + k + 't').textContent = placeNames(text).filter(Boolean).join(' · ');
+}// another rack was typed: the shelf that stood there was of the rack before
+function plRack(k) {
+  const R = $('#' + k + 'r'), P = $('#' + k + 'p');
+  if (P.value && P.value === P.defaultValue && noKey(R.value) !== noKey(R.defaultValue)) P.value = '';
+}
 function qParse(text) {
   let s = String(text).replace(/[\u00a0\u202f]/g, ' ').trim();
   if (!s) return { err: 'Впишіть, скільки є. Немає жодної — 0.', empty: true };
@@ -322,12 +373,12 @@ function put(r) {
 // an item as it is now: by what the app told and by what is counted here and not given yet
 function view(c) {
   const m = S.cnt[c], it = S.items && S.items[c], mine = S.rows.filter(r => r.code === c && !r.got && r.inv === S.id && !(m && m[0].some(p => p[0] === r.id))), own = S.rows.filter(r => r.code === c && r.name).slice(-1)[0];
-  const parts = foldEv((m ? m[0] : []).map(p => ({ id: p[0], how: 'add', q: p[1], shelf: p[2], who: p[3], t: p[4] })).concat(mine.map(r => ({ id: r.id, how: r.how || 'add', ref: r.ref, q: r.q, shelf: r.shelf, who: S.who || 'ви', t: r.at }))));
+  const parts = foldEv((m ? m[0] : []).map(p => ({ id: p[0], how: 'add', q: p[1], shelf: p[2], who: p[3], t: p[4], mvo: p[5] || '' })).concat(mine.map(r => ({ id: r.id, how: r.how || 'add', ref: r.ref, q: r.q, shelf: r.shelf, mvo: r.mvo || '', who: S.who || 'ви', t: r.at }))));
   return { c: c, name: it ? it[0] : m && m[3] ? m[3] : own ? own.name : '', unit: it ? it[1] : m && m[4] ? m[4] : own ? own.unit : '', known: S.items ? !!it : null, parts: parts, fact: r4(parts.reduce((s, p) => s + p.q, 0)),
     last: mine.length ? mine[mine.length - 1].id : m ? m[1] : '', one: m ? m[2] : undefined, told: !mine.length };
 }
 const title = v => v.name || 'Код 1С ' + v.c;
-const partLi = (p, u) => '<li><b>' + esc(fmtN(p.q)) + '</b> ' + esc(u) + (p.shelf ? ' · ' + esc(p.shelf) : '') + ' <span class="muted">· ' + esc(p.who) + ', ' + esc(fmtTs(p.t)) + '</span></li>';
+const partLi = (p, u) => '<li><b>' + esc(fmtN(p.q)) + '</b> ' + esc(u) + (p.shelf ? ' · ' + esc(placeFull(p.shelf)) : '') + (p.mvo ? ' · МВО ' + esc(p.mvo) : '') + ' <span class="muted">· ' + esc(p.who) + ', ' + esc(fmtTs(p.t)) + '</span></li>';
 
 function say(t, bad) { const m = $('#msg'); m.textContent = t; m.className = bad ? 'bad' : ''; if (bad) beep(true); }
 function beep(bad) {
@@ -340,47 +391,63 @@ function beep(bad) {
     o.start(); o.stop(a.currentTime + (bad ? 0.3 : 0.09));
   } catch (e) { /* no sound */ }
 }
-function shelfSet(v) { S.shelf = shelfOf(v); $('#shelf').value = S.shelf; $('#shx').hidden = !S.shelf; if (S.shelf) store.set('shelf', JSON.stringify({ at: Date.now(), p: S.shelf })); else store.del('shelf'); }
+function shelfSet(v) {
+  const o = placeOf(v), R = $('#hr'), P = $('#hp');
+  S.shelf = shelfOf(v); R.value = R.defaultValue = o.r; P.value = P.defaultValue = o.s; $('#shx').hidden = !S.shelf; plSee('h');
+  if (S.shelf) store.set('shelf', JSON.stringify({ at: Date.now(), p: S.shelf })); else store.del('shelf');
+}
+// whose the item is: by its counts, or by the inventory before. The МВО chosen above the camera goes first: that is what is counted now
+const mvoKnown = v => { const l = v.parts.map(p => p.mvo).filter((m, i, a) => m && a.indexOf(m) === i); return l.length ? l : S.known[v.c] || []; };
+const mvoFor = v => S.mvo || (mvoKnown(v).length === 1 ? mvoKnown(v)[0] : '');
+const mvoOpts = cur => [''].concat(S.mvos, cur && S.mvos.indexOf(cur) < 0 ? [cur] : []).map(n => '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + (n ? esc(n) : 'не вказано') + '</option>').join('');
+function mvoSet(m) {
+  S.mvo = m || '';
+  $('#hmb').hidden = !S.mvos.length && !S.mvo; $('#hm').innerHTML = mvoOpts(S.mvo);
+  if (S.mvo) store.set('mvo', JSON.stringify({ at: Date.now(), m: S.mvo })); else store.del('mvo');
+}
 
 // ---- the card: how many there are of the item whose label was read. What is typed is kept, so it opens again if the page was closed
 function cardOpen(c, fix) {
   const p = fix ? view(c).parts.filter(x => x.id === fix)[0] : null;
   if (fix && !p) return say('Цей запис уже змінено. Подивіться в додатку, вкладка «Пораховане».', true);
-  S.card = { c: c, inv: S.id, q: p ? String(p.q).replace('.', ',') : '', p: p ? p.shelf : S.shelf, nm: '', un: 'Шт', fix: fix || '' };
+  S.card = { c: c, inv: S.id, q: p ? String(p.q).replace('.', ',') : '', p: p ? p.shelf : S.shelf, m: p ? p.mvo || '' : '', mt: !!p, nm: '', un: 'Шт', fix: fix || '' };
   say(''); cardDraw(true);
 }
 function cardKeep() {
   const o = S.card;
-  ['q', 'p', 'nm', 'un'].forEach(k => { const f = $('#c' + k); if (f) o[k] = f.value; });
+  ['q', 'm', 'nm', 'un'].forEach(k => { const f = $('#c' + k); if (f) o[k] = f.value; });
+  if ($('#cr')) o.p = plGet('c');
   if (o.q.trim()) store.set('d', JSON.stringify(Object.assign({ at: Date.now() }, o))); else store.del('d');
 }
 function cardDraw(fresh) {
   const o = S.card, v = view(o.c), n = v.parts.length, a = document.activeElement, was = a && a.closest && a.closest('#cin') ? a.id : '', strange = v.known === false && !n && v.one === undefined;
-  const d = n && v.one !== undefined && v.one !== null ? r4(v.fact - v.one) : null;
+  const d = n && v.one !== undefined && v.one !== null ? r4(v.fact - v.one) : null, w = placeOf(o.p), kn = mvoKnown(v);
+  if (!o.mt) o.m = mvoFor(v);
   $('#cin').innerHTML = '<h3>' + esc(title(v)) + '</h3><div class="small muted">код 1С ' + esc(o.c) + (v.unit ? ' · ' + esc(v.unit) : '') + '</div>' +
     (S.shut ? '<p class="neg"><b>Інвентаризацію закрито:</b> записати вже не можна.</p>' : '') +
     (v.known === null && !v.name ? '<div class="small warn">Назви немає, бо додаток ще не відповів. Рахувати можна: назву він підставить за кодом.</div>' : '') +
     (strange ? '<div class="small warn">Цього коду немає у звіті 1С. Перевірте цифри; якщо код правильний, перепишіть назву з етикетки.</div><div class="two"><label class="fld">Назва<input id="cnm" maxlength="200" autocomplete="off" value="' + esc(o.nm) + '"></label><label class="fld">Од.<input id="cun" maxlength="20" autocomplete="off" value="' + esc(o.un) + '"></label></div>' : '') +
     (n && !o.fix ? '<div style="margin-top:6px"><b class="warn">Уже пораховано: ' + esc(fmtN(v.fact)) + ' ' + esc(v.unit) + '</b>' + (d === null ? '' : ' <span class="muted">· в 1С ' + esc(fmtN(v.one)) + '</span>') + '</div><ul class="parts">' + v.parts.map(p => partLi(p, v.unit)).join('') + '</ul>' : '') +
-    '<label class="fld">Полиця<input id="cp" list="shl" maxlength="40" autocomplete="off" enterkeyhint="next" value="' + esc(o.p) + '"></label>' +
+    '<div class="plf"><label class="fld">Стелаж №<input id="cr" list="dl-r" maxlength="24" autocomplete="off" enterkeyhint="next" value="' + esc(w.r) + '"></label><label class="fld">Полиця №<input id="cp" list="dl-cp" maxlength="10" autocomplete="off" enterkeyhint="next" value="' + esc(w.s) + '"></label>' +
+    (S.mvos.length || o.m ? '<label class="fld mv">МВО<select id="cm">' + mvoOpts(o.m) + '</select></label>' : '') + '</div><div class="small muted plt" id="ct"></div>' + (!o.fix && (kn.length > 1 || (kn[0] && kn[0] !== o.m)) ? '<div class="small warn">Досі за цією позицією МВО: ' + esc(kn.join(', ')) + '.</div>' : '') +
     '<div class="fct"><label class="fld">' + (o.fix ? 'Правильна кількість' : n ? 'Скільки нарахували зараз' : 'Скільки є') + (v.unit ? ', ' + esc(v.unit) : '') + '<input id="cq" inputmode="decimal" enterkeyhint="done" autocomplete="off" value="' + esc(o.q) + '"></label>' +
     '<button data-ins="+" aria-label="Плюс">+</button><button data-ins="*" aria-label="Помножити">×</button></div><div id="cv" class="muted"></div><div id="cerr"></div><div class="btns" id="cbt"></div>';
   $('#card').hidden = false;
-  cardSee();
+  plSee('c'); cardSee();
   const f = (was && $('#' + was)) || (fresh && $('#cq'));
   if (f) { f.focus({ preventScroll: true }); if (fresh) f.select(); }
 }
 // what the figure typed means, and what will come of it
 function cardSee() {
-  const o = S.card, v = view(o.c), p = qParse($('#cq').value), out = [], u = v.unit || o.un, n = v.parts.length, k = shelfKey(shelfOf($('#cp').value));
+  const o = S.card, v = view(o.c), p = qParse($('#cq').value), out = [], u = v.unit || o.un, n = v.parts.length;
   if (p.err) { if (!p.empty) out.push('<span class="neg">' + esc(p.err) + '</span>'); } else {
     if (p.sum || p.v >= 1000 || /[.,]/.test($('#cq').value)) out.push('= <b>' + esc(fmtN(p.v)) + '</b> ' + esc(u));
     if (p.v % 1 && WHOLE.test(u)) out.push('<span class="warn">Одиниця — ' + esc(u) + ', а число дробове. Перевірте.</span>');
   }
   $('#cv').innerHTML = out.join(' ');
-  const will = x => p.err ? '' : ': буде ' + esc(fmtN(r4(x))), same = k && n > 1 ? v.parts.filter(x => shelfKey(x.shelf) === k) : [], b = (how, t, ref, cls) => '<button data-save="' + how + '"' + (ref ? ' data-ref="' + esc(ref) + '"' : '') + ' class="' + (cls || '') + '">' + t + '</button>';
+  const will = x => p.err ? '' : ': буде ' + esc(fmtN(r4(x))), same = samePart(v.parts, plGet('c'), $('#cm') ? $('#cm').value : ''), b = (how, t, ref, cls) => '<button data-save="' + how + '"' + (ref ? ' data-ref="' + esc(ref) + '"' : '') + ' class="' + (cls || '') + '">' + t + '</button>';
   $('#cbt').innerHTML = (S.shut ? '' : o.fix ? b('fix', 'Записати', o.fix, 'pri') + b('off', o.sure ? 'Точно скасувати запис?' : 'Скасувати запис', o.fix) :
-    !n ? b('', 'Записати', '', 'pri') : b('add', 'Додати' + will(v.fact + p.v), '', 'pri') + b('set', 'Замінити все' + will(p.v), '', 'pri') + (same.length === 1 ? b('fix', 'Замінити лише ' + esc(same[0].shelf) + will(v.fact - same[0].q + p.v), same[0].id) : '')) +
+    !n ? b('', 'Записати', '', 'pri') : b('add', 'Додати' + will(v.fact + p.v), '', 'pri') + b('set', 'Замінити все' + will(p.v), '', 'pri') + (same ? b('fix', 'Замінити лише ' + esc(partName(same) || 'без полиці') + will(v.fact - same.q + p.v), same.id) : '')) +
     '<button data-close="1">' + (n && !o.fix ? 'Нічого не міняти' : 'Закрити') + '</button>';
 }
 function cardErr(t) { $('#cerr').textContent = t; beep(true); }
@@ -401,8 +468,9 @@ function save(how, ref) {
   const nm = $('#cnm') ? o.nm.replace(/\s+/g, ' ').trim() : v.name, un = $('#cun') ? o.un.trim() : v.unit;
   if ($('#cnm') && !nm) { cardErr('Впишіть назву з етикетки.'); return $('#cnm').focus(); }
   if (v.known === false && !p.v && !off && (v.one === undefined || v.one === null)) return cardErr('Кількість має бути більше нуля.');
-  const sh = shelfSame(o.p);
-  put({ id: newId(), inv: S.id, code: o.c, name: nm, unit: un, q: p.v, how: how || '', ref: ref || '', shelf: sh, seen: v.last, at: Date.now() });
+  // a place that was not touched stays as it was written; the МВО of a count that is replaced alone stays, if none is chosen
+  const old = ref ? v.parts.filter(x => x.id === ref)[0] : null, a = placeOf(o.p), w = placeOf(old ? old.shelf : ''), sh = o.fix && old && noKey(a.r) === noKey(w.r) && noKey(a.s) === noKey(w.s) ? old.shelf : shelfSame(o.p);
+  put({ id: newId(), inv: S.id, code: o.c, name: nm, unit: un, q: p.v, how: how || '', ref: ref || '', shelf: sh, mvo: o.m || (old && !o.fix && old.mvo) || '', seen: v.last, at: Date.now() });
   if (!o.fix) shelfSet(sh);
   S.on = o.c;
   cardClose(); beep(); send(); link();
@@ -421,7 +489,7 @@ function draw() {
       (p ? '<button class="lnk" data-fix="' + esc(p.id) + '" data-c="' + esc(v.c) + '">Виправити</button>' : '') + '</div>';
   }
   const HOW = { add: 'додано', set: 'замінено все', fix: 'виправлено', off: 'скасовано' };
-  if (l.length > (v ? 1 : 0)) h += '<div class="plh">Пораховано звідси: ' + l.length + '</div>' + l.slice(0, 40).map(r => '<div class="row"><div>' + esc(r.name || title(view(r.code))) + '<div class="small muted">код ' + esc(r.code) + (r.shelf ? ' · ' + esc(r.shelf) : '') + (HOW[r.how] ? ' · ' + HOW[r.how] : '') + ' · ' + state(r) + '</div></div><b>' + (r.how === 'off' ? '—' : esc(fmtN(r.q))) + '</b></div>').join('');
+  if (l.length > (v ? 1 : 0)) h += '<div class="plh">Пораховано звідси: ' + l.length + '</div>' + l.slice(0, 40).map(r => '<div class="row"><div>' + esc(r.name || title(view(r.code))) + '<div class="small muted">код ' + esc(r.code) + (r.shelf ? ' · ' + esc(placeFull(r.shelf)) : '') + (r.mvo ? ' · МВО ' + esc(r.mvo) : '') + (HOW[r.how] ? ' · ' + HOW[r.how] : '') + ' · ' + state(r) + '</div></div><b>' + (r.how === 'off' ? '—' : esc(fmtN(r.q))) + '</b></div>').join('');
   $('#res').innerHTML = h;
   const n = left().length;
   $('#done').textContent = n ? 'Готово (ще передати: ' + n + ')' : 'Готово: повернутись у додаток';
@@ -507,8 +575,9 @@ window.addEventListener('message', e => {
     S.id = m.id; S.items = {}; S.cnt = m.cnt || {}; S.shut = !!m.shut; S.who = m.who || ''; S.shelves = Array.isArray(m.shelves) ? m.shelves : [];
     (m.items || []).forEach(x => { S.items[x[0]] = [x[1], x[2]]; });
     $('#ttl').textContent = m.wh + (m.trial ? ' (пробна)' : '') + ', звіт 1С на ' + m.date;
-    $('#shl').innerHTML = S.shelves.map(p => '<option value="' + esc(p) + '">').join('');
-    if (first && !S.shelf && !$('#shelf').value && m.shelf) shelfSet(m.shelf);
+    S.places = Array.isArray(m.places) ? m.places : []; S.mvos = Array.isArray(m.mvos) ? m.mvos : []; S.known = m.known || {};
+    mvoSet(first && !S.mvo && m.mvo ? m.mvo : S.mvo);
+    if (first && !S.shelf && !$('#hr').value && !$('#hp').value && m.shelf) shelfSet(m.shelf); else plSee('h');
   } else Object.keys(m.cnt || {}).forEach(c => { if (m.cnt[c]) S.cnt[c] = m.cnt[c]; else delete S.cnt[c]; });
   S.wait = m.wait || []; S.ask = m.ask || []; S.net = !!m.net; S.T = m.T || S.T;
   const had = left().length;
@@ -564,7 +633,7 @@ document.addEventListener('click', e => {
   else if (b.dataset.close) cardClose();
   else if (b.dataset.ins) { const f = $('#cq'), i = f.selectionStart === null ? f.value.length : f.selectionStart; f.value = f.value.slice(0, i) + b.dataset.ins + f.value.slice(f.selectionEnd || i); f.focus(); f.setSelectionRange(i + 1, i + 1); cardKeep(); cardSee(); }
   else if (b.dataset.fix) cardOpen(b.dataset.c, b.dataset.fix);
-  else if (b.id === 'shx') { shelfSet(''); say('Полицю стерто: далі без полиці.'); }
+  else if (b.id === 'shx') { shelfSet(''); say('Стелаж і полицю стерто: далі без місця.'); }
   else if (b.id === 'add') typed();
   else if (b.id === 'done') done();
   else if (b.id === 'copy') copy();
@@ -572,15 +641,18 @@ document.addEventListener('click', e => {
   else if (b.id === 'again') { $('#scno').hidden = true; $('#scbox').hidden = false; cam(); }
   else if (b.id === 'sclt') { const tr = S.stream && S.stream.getVideoTracks()[0]; if (tr) tr.applyConstraints({ advanced: [{ torch: !S.lit }] }).then(() => { S.lit = !S.lit; }, () => { b.hidden = true; }); }
 });
-document.addEventListener('input', e => { if (S.card && e.target.closest('#cin')) { S.card.sure = false; cardKeep(); cardSee(); $('#cerr').textContent = ''; } });
+document.addEventListener('input', e => { const id = e.target.id; if (/^[hc][rp]$/.test(id)) { if (id.charAt(1) === 'r') plRack(id.charAt(0)); plSee(id.charAt(0)); } if (S.card && e.target.closest('#cin')) { if (id === 'cm') S.card.mt = true; S.card.sure = false; cardKeep(); cardSee(); $('#cerr').textContent = ''; } });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.card) return cardClose();
   if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
   e.preventDefault();
   const id = e.target.id;
-  if (id === 'code') typed(); else if (id === 'cq') save(S.card.fix ? 'fix' : '', S.card.fix); else if (S.card) $('#cq').focus(); else e.target.blur();
+  if (id === 'code') typed(); else if (id === 'cq') save(S.card.fix ? 'fix' : '', S.card.fix); else if (id === 'cr' || id === 'hr') { const n = $(id === 'cr' ? '#cp' : '#hp'); n.focus(); n.select(); } else if (S.card) $('#cq').focus(); else e.target.blur();
 });
-document.addEventListener('change', e => { if (e.target.id === 'shelf') { shelfSet(shelfSame(e.target.value)); say(S.shelf ? 'Полиця «' + S.shelf + '»: скануйте все, що на ній.' : 'Далі без полиці.'); } });
+document.addEventListener('change', e => {
+  const id = e.target.id;
+  if (id === 'hr' || id === 'hp') { shelfSet(shelfSame(plGet('h'))); say(S.shelf ? '«' + S.shelf + '»: скануйте все, що там лежить.' : 'Далі без місця.'); } else if (id === 'hm') { mvoSet(e.target.value); say(S.mvo ? 'Далі рахуємо МВО ' + S.mvo + '.' : 'Далі без МВО.'); }
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) return stop(); rowsLoad(); draw(); link(); send(); if ($('#scno').hidden) cam(); });
 window.addEventListener('pagehide', stop);
 // «Сканувати» was pressed again while this tab was open: the app may be another one now
@@ -593,8 +665,9 @@ function start() {
   rowsLoad(); draw(); link(); hello();
 }
 // the shelf that was being counted a moment ago, and the card that was left open
-const sh0 = store.json('shelf'), d0 = store.json('d');
+const sh0 = store.json('shelf'), m0 = store.json('mvo'), d0 = store.json('d');
 if (sh0 && Date.now() - sh0.at < 3 * 3600e3) shelfSet(sh0.p);
+if (m0 && Date.now() - m0.at < 3 * 3600e3) mvoSet(m0.m);
 start();
 if (d0 && d0.inv === S.id && Date.now() - d0.at < 12 * 3600e3) { S.card = d0; d0.sure = false; cardDraw(true); }
 setInterval(() => { if (!S.peer) hello(); link(); }, 1000);
