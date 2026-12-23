@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Сканування етикеток</title>
+<style>
+:root { --acc:#2f5fb3; --line:#d9dee6; --muted:#667085; --grn:#1b7a3d; --red:#b42318; --org:#b45309; color-scheme:light; }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; font:16px/1.35 system-ui, sans-serif; color:#1c2430; background:#f4f6f9; padding-bottom:76px; }
+header { background:#1f3b6e; color:#fff; padding:8px 12px; }
+header .small { color:#c9d6ee; }
+header .small.bad { color:#ffd48a; font-weight:600; }
+main { max-width:640px; margin:0 auto; padding:0 12px; }
+.small { font-size:13px; }
+.muted { color:var(--muted); }
+.warn { color:var(--org); }
+.eq { color:var(--grn); }
+.neg { color:var(--red); }
+button { font:inherit; border:1px solid #c9ced6; border-radius:8px; background:#fff; color:inherit; padding:8px 14px; min-height:42px; }
+button.pri { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
+button.lnk { border:none; background:none; color:var(--acc); text-decoration:underline; padding:4px 0; min-height:0; font-size:15px; }
+input { font:inherit; border:1px solid #c0c7d1; border-radius:8px; padding:8px 10px; min-width:0; background:#fff; color:inherit; }
+.scv { position:relative; background:#15181d; border-radius:10px; overflow:hidden; height:36vh; max-height:380px; margin-top:10px; }
+.scv video { width:100%; height:100%; object-fit:cover; display:block; }
+.scv i { position:absolute; left:5%; right:5%; top:18%; bottom:18%; border:2px solid rgba(255,255,255,.9); border-radius:8px; pointer-events:none; }
+.scv i::after { content:""; position:absolute; left:4%; right:4%; top:50%; border-top:2px solid rgba(255,70,70,.85); }
+.scv.off video { opacity:.35; }
+.scv.off i::after { display:none; }
+#scst { position:absolute; left:0; right:0; bottom:0; padding:3px 8px; font-size:13px; text-align:center; color:#fff; background:rgba(0,0,0,.5); }
+#sclt { position:absolute; right:8px; top:8px; padding:4px 10px; min-height:0; font-size:13px; }
+#scno { margin-top:10px; padding:10px 12px; border-radius:8px; background:#fff1dc; }
+.scin { display:flex; gap:6px; margin-top:10px; align-items:center; }
+.scin input { flex:1; }
+.scin label { color:var(--muted); font-size:14px; }
+#shelf { font-weight:600; }
+#msg { margin:10px 0 0; font-weight:600; color:var(--grn); }
+#msg:empty { display:none; }
+#msg.bad { color:var(--red); }
+.ask { margin-top:10px; padding:8px 12px; border-radius:8px; background:#fdecea; color:var(--red); font-weight:600; }
+.box { background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-top:10px; overflow-wrap:anywhere; }
+.box.on { border-left:4px solid var(--acc); }
+.big { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px; margin:8px 0; }
+.big div { border:1px solid var(--line); border-radius:8px; padding:4px 8px; }
+.big span { display:block; font-size:12px; color:var(--muted); }
+.big b { font-size:23px; line-height:1.2; overflow-wrap:anywhere; }
+.big div.eq { background:#e7f6ec; border-color:#bfe3cb; }
+.big div.ne { background:#fff4e0; border-color:#f2d6a4; color:var(--org); }
+.plh { margin:16px 0 0; font-weight:600; }
+.row { display:flex; gap:8px; align-items:flex-start; background:#fff; border:1px solid var(--line); border-radius:8px; padding:7px 10px; margin-top:6px; overflow-wrap:anywhere; }
+.row > div { flex:1; min-width:0; }
+.row > b { white-space:nowrap; font-size:18px; }
+/* the card of the label just read lies over the camera, at the top: the keyboard takes the lower half of the screen */
+#card { position:fixed; inset:0; z-index:5; background:rgba(15,20,30,.45); }
+#cin { background:#fff; max-width:640px; margin:0 auto; max-height:100%; overflow:auto; padding:12px; border-radius:0 0 14px 14px; overflow-wrap:anywhere; }
+#cin h3 { margin:0; font-size:18px; line-height:1.25; }
+.parts { margin:6px 0 0; padding:0; list-style:none; font-size:14px; max-height:96px; overflow:auto; }
+.fld { display:block; margin-top:8px; font-size:13px; color:var(--muted); }
+/* an iPhone enlarges the page when the letters of a field are smaller than 16 px */
+.fld input { display:block; width:100%; margin-top:2px; color:#1c2430; font-size:17px; }
+.two { display:flex; gap:8px; }
+.two .fld:first-child { flex:3; }
+.two .fld:last-child { flex:1; }
+.fct { display:flex; gap:6px; align-items:flex-end; }
+.fct .fld { flex:1; }
+.fct input { font-size:26px; font-weight:600; padding:5px 10px; }
+.fct > button { font-size:20px; min-width:46px; height:49px; padding:0; }
+#cv { min-height:19px; margin-top:4px; font-size:14px; }
+#cerr { color:var(--red); font-size:14px; font-weight:600; }
+.btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.btns button { flex:1 1 auto; }
+footer { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line); padding:10px 12px; }
+footer div { max-width:616px; margin:0 auto; display:flex; gap:8px; }
+footer .pri { flex:1; }
+#end { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px; margin-top:12px; }
+#end button { margin:10px 6px 0 0; }
+</style>
+</head>
+<body>
+<header><b id="ttl">Сканування етикеток 1С</b><div class="small" id="lnk"></div></header>
+<main>
+<div id="work">
+<div class="scin"><label for="shelf">Полиця</label><input id="shelf" maxlength="40" autocomplete="off" list="shl" placeholder="напр. Ст.2, необов'язково"><button id="shx" aria-label="Стерти полицю" hidden>×</button><datalist id="shl"></datalist></div>
+<div class="scv" id="scbox"><video id="scv" playsinline muted></video><i></i><span id="scst"></span><button id="sclt" hidden>Ліхтарик</button></div>
+<div id="scno" hidden></div>
+<div class="scin"><input id="code" inputmode="numeric" maxlength="13" autocomplete="off" placeholder="Код 1С від руки, 7 цифр"><button id="add">Знайти</button></div>
+<div id="msg"></div>
+<div id="res"></div>
+</div>
+<div id="end" hidden></div>
+</main>
+<footer id="foot"><div><button class="pri" id="done">Готово</button></div></footer>
+<div id="card" hidden><div id="cin" role="dialog" aria-modal="true"></div></div>
+<script>
+'use strict';
+// The page of scanning for the web app «Інвентаризація складів». Google gives no camera to a web app of Apps Script, so the app opens this page in a tab of
+// its own: it reads the labels of 1С, asks for the quantity and gives each count to the app (window.opener) at once; the app writes it to the table. There is
+// no data in this file: names and figures come from the app, from one tab of the browser to another, and nothing is sent anywhere else. What 1С has comes
+// only for an item that is counted already. A count stays in the storage of this device until the app says that it has it, so nothing is lost when the tab
+// of the app sleeps. The other end is the block «the page of scanning» of index.html of the app; foldEv, qParse, shelfOf, shelfKey are the same there.
+const V = 2;
+const $ = s => document.querySelector(s);
+const esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c]));
+const NF = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 4 }), fmtN = v => NF.format(v);
+const r4 = x => Math.round(x * 1e4) / 1e4;
+const low = s => String(s || '').toLowerCase();
+const pad = n => String(n).padStart(2, '0');
+const fmtTs = ms => { const d = new Date(ms); return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const BIG_Q = 1e6, GAP = 2000;
+
+// S.id: the inventory; items: code → [name, unit] of the report, null — the app has not told yet; cnt: code → [its parts [[id, quantity, shelf, who, when]], the
+// ID of its last event, what 1С has (null: it is not in the report), name, unit]; rows: the counts made here [{ id, inv, code, name, unit, q, how, ref, shelf,
+// seen, at, got: the app has it }]; wait, ask: IDs the app is writing, and those it needs an answer for; card: the item being counted { c, q, p: the shelf, nm, un,
+// fix: the ID of the count that is corrected }; on: the code counted last
+const S = { id: '', items: null, cnt: {}, rows: [], wait: [], ask: [], shut: false, who: '', T: null, net: false, shelf: '', shelves: [], card: null, on: '', peer: '', alive: 0, sent: 0,
+  seen: {}, sc: {}, stream: null, t: 0, wake: null };
+
+// ---- the storage of this device. All the pages of this address share it, so the keys begin with «inventScan.»
+const MEM = {};
+const store = {
+  get(k) { try { return localStorage.getItem('inventScan.' + k); } catch (e) { return k in MEM ? MEM[k] : null; } },
+  set(k, v) { MEM[k] = v; try { localStorage.setItem('inventScan.' + k, v); return true; } catch (e) { return false; } },
+  del(k) { delete MEM[k]; try { localStorage.removeItem('inventScan.' + k); } catch (e) { /* it was in the memory only */ } },
+  keys(p) { let l = Object.keys(MEM); try { l = Object.keys(localStorage).filter(k => k.indexOf('inventScan.') === 0).map(k => k.slice(11)); } catch (e) { /* the memory */ } return l.filter(k => k.indexOf(p) === 0); },
+  json(k) { try { return JSON.parse(this.get(k) || 'null'); } catch (e) { return null; } }
+};
+const newId = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+
+// ---- the reader of EAN-13, the same as in «Заявки КВПіА»
+const EAN_W = ['3211', '2221', '2122', '1411', '1132', '1231', '1114', '1312', '1213', '3112'].map(s => s.split('').map(Number));
+const EAN_P = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
+const eanOk = s => /^\d{13}$/.test(s) && s.split('').reduce((t, c, i) => t + c * (i % 2 ? 3 : 1), 0) % 10 === 0;
+// the code of 1С of a label, or '' when the digits are not those of a label
+const eanC1 = s => { const m = /^20(\d{7})000\d$/.exec(s); return m && eanOk(s) ? m[1] : ''; };
+// the 59 widths, a bar first → the digits. Spread ink or a blurred picture makes each bar wider and each space narrower by the
+// same amount (e), which the bars and spaces of the guards tell
+function eanRuns(R) {
+  const e = ((R[0] + R[2] + R[28] + R[30] + R[56] + R[58]) / 6 - (R[1] + R[27] + R[29] + R[31] + R[57]) / 5) / 2;
+  let s = '', p = '';
+  for (let k = 0; k < 12; k++) {
+    // a digit of the left half begins with a space, of the right half with a bar
+    const right = k >= 6, b = (right ? 8 : 3) + 4 * k, sum = R[b] + R[b + 1] + R[b + 2] + R[b + 3], x = [];
+    for (let i = 0; i < 4; i++) x.push((R[b + i] + ((i % 2 === 0) === right ? -e : e)) * 7 / sum);
+    let best = 9, next = 9, at = 0, g = 'L';
+    for (let d = 0; d < 10; d++) {
+      const w = EAN_W[d];
+      let l = 0, r = 0;
+      for (let i = 0; i < 4; i++) { l += Math.abs(x[i] - w[i]); r += Math.abs(x[i] - w[3 - i]); }
+      if (l < best) { next = best; best = l; at = d; g = 'L'; } else if (l < next) next = l;
+      if (right) continue;
+      if (r < best) { next = best; best = r; at = d; g = 'G'; } else if (r < next) next = r;
+    }
+    // a digit that is not clear is no digit: a label not read is better than another item
+    if (best > 1.5 || next - best < 0.2) return '';
+    s += at;
+    if (!right) p += g;
+  }
+  const f = EAN_P.indexOf(p);
+  return f >= 0 && eanOk(f + s) ? f + s : '';
+}
+// n brightness values of a line → 13 digits or ''. k: the least change that counts, a part of the whole range of the line: small for a
+// faded or blurred label, big for a scratched one
+function eanLine(a, n, k) {
+  let mn = 255, mx = 0;
+  for (let i = 0; i < n; i++) { if (a[i] < mn) mn = a[i]; if (a[i] > mx) mx = a[i]; }
+  if (mx - mn < 30) return '';
+  // the turning points, light and dark by turns: where (X) and how bright (V); first — the first one is light
+  const hy = Math.max(6, (mx - mn) * k), X = [], V = [];
+  let d = 0, lo = a[0], lx = 0, hi = a[0], hx = 0, first = false;
+  for (let i = 1; i < n; i++) {
+    const v = a[i];
+    if (d >= 0) {
+      if (v > hi) { hi = v; hx = i; } else if (hi - v > hy) { X.push(hx); V.push(hi); if (!d) first = true; d = -1; lo = v; lx = i; continue; }
+    }
+    if (d <= 0) {
+      if (v < lo) { lo = v; lx = i; } else if (v - lo > hy) { X.push(lx); V.push(lo); d = 1; hi = v; hx = i; }
+    }
+  }
+  X.push(d === 1 ? hx : lx); V.push(d === 1 ? hi : lo);
+  const m = X.length, E = [];
+  if (m < 61) return '';
+  // an edge is where the line crosses the middle between two turning points
+  for (let j = 0; j < m - 1; j++) {
+    const mid = (V[j] + V[j + 1]) / 2, up = V[j + 1] > V[j];
+    let i = X[j];
+    while (i < X[j + 1] - 1 && (up ? a[i + 1] < mid : a[i + 1] > mid)) i++;
+    E.push(i + (a[i + 1] === a[i] ? 0 : (mid - a[i]) / (a[i + 1] - a[i])));
+  }
+  // the dark place j is a bar from E[j - 1] to E[j]
+  for (let j = first ? 1 : 2; j + 58 <= m - 2; j += 2) {
+    const u = (E[j + 58] - E[j - 1]) / 95;
+    if (u < 1 || E[j - 1] - (j > 1 ? E[j - 2] : 0) < 4 * u || (j + 59 <= m - 2 ? E[j + 59] : n - 1) - E[j + 58] < 4 * u) continue;
+    if (Math.abs((E[j + 2] - E[j - 1]) / u - 3) > 1.2 || Math.abs((E[j + 31] - E[j + 26]) / u - 5) > 1.6 || Math.abs((E[j + 58] - E[j + 55]) / u - 3) > 1.2) continue;
+    const R = [];
+    for (let r = 0; r < 59; r++) R.push(E[j + r] - E[j + r - 1]);
+    // a label held upside down is read from its end
+    const s = eanRuns(R) || eanRuns(R.reverse());
+    if (s) return s;
+  }
+  return '';
+}
+// lines across a grey picture g (w × h) at the angles given, step px apart, over the part lim of it round the middle; votes: digits →
+// how many lines gave them
+function eanScan(g, w, h, angs, step, k, lim, votes) {
+  const cx = (w - 1) / 2, cy = (h - 1) / 2, a = new Float32Array(Math.ceil(Math.sqrt(w * w + h * h)) + 2);
+  angs.forEach(deg => {
+    const t = deg * Math.PI / 180, dx = Math.cos(t), dy = Math.sin(t), R = (Math.abs(dy) * w + Math.abs(dx) * h) / 2 * lim;
+    for (let s = -R + step / 2; s < R; s += step) {
+      const px = cx - dy * s, py = cy + dx * s;
+      let t0 = -1e9, t1 = 1e9;
+      [[px, dx, w], [py, dy, h]].forEach(q => {
+        if (Math.abs(q[1]) < 1e-6) { if (q[0] < 1 || q[0] > q[2] - 2) t1 = -1e9; return; }
+        const u = (1 - q[0]) / q[1], v = (q[2] - 2 - q[0]) / q[1];
+        t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+      });
+      const n = Math.floor(t1 - t0);
+      if (n < 110) continue;
+      // three lines side by side: a speck on one of them does no harm
+      for (let i = 0; i < n; i++) {
+        const x = px + dx * (t0 + i), y = py + dy * (t0 + i);
+        a[i] = (g[Math.round(y) * w + Math.round(x)] + g[Math.round(y + dx) * w + Math.round(x - dy)] + g[Math.round(y - dx) * w + Math.round(x + dy)]) / 3;
+      }
+      const r = eanLine(a, n, k);
+      if (r) votes[r] = (votes[r] || 0) + 1;
+    }
+  });
+}
+// the digits most lines gave; those of a label go before the barcode of a maker
+const eanBest = votes => Object.keys(votes).sort((a, b) => (eanC1(b) ? 1 : 0) - (eanC1(a) ? 1 : 0) || votes[b] - votes[a])[0] || '';
+// a part of a video as a grey picture W × H
+function scanGray(src, x, y, w, h, W, H) {
+  const c = S.scC || (S.scC = document.createElement('canvas'));
+  c.width = W; c.height = H;
+  const t = c.getContext('2d', { willReadFrequently: true });
+  t.drawImage(src, x, y, w, h, 0, 0, W, H);
+  const p = t.getImageData(0, 0, W, H).data, g = new Uint8Array(W * H);
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (p[j] * 3 + p[j + 1] * 6 + p[j + 2]) / 10;
+  return g;
+}
+const SC_ANG = [[30, 150], [45, 135], [60, 120], [75, 105]];
+// what the camera sees inside the frame drawn over it (the same shares as in the style of .scv i): the digits or ''
+async function scanFrame(sc, v) {
+  const box = $('#scbox'), z = Math.max(box.clientWidth / v.videoWidth, box.clientHeight / v.videoHeight);
+  const w = Math.min(v.videoWidth, box.clientWidth / z) * 0.9, h = Math.min(v.videoHeight, box.clientHeight / z) * 0.64, x = (v.videoWidth - w) / 2, y = (v.videoHeight - h) / 2;
+  if (sc.bd === undefined) { try { sc.bd = new window.BarcodeDetector({ formats: ['ean_13'] }); } catch (e) { sc.bd = null; } }
+  if (sc.bd) {
+    try {
+      const hits = (await sc.bd.detect(v)).filter(b => {
+        const r = b.boundingBox, bx = r.x + r.width / 2, by = r.y + r.height / 2;
+        return bx > x && bx < x + w && by > y && by < y + h;
+      }).map(b => b.rawValue);
+      const s = hits.filter(eanC1)[0] || hits.filter(eanOk)[0];
+      if (s) return s;
+    } catch (e) { sc.bd = null; }
+  }
+  const k = Math.min(1, 900 / w), W = Math.round(w * k), H = Math.round(h * k), votes = {};
+  sc.n = (sc.n || 0) + 1;
+  eanScan(scanGray(v, x, y, w, h, W, H), W, H, [0, 90, 15, 165].concat(SC_ANG[sc.n % 4]), H / 14, [0.14, 0.3, 0.07][sc.n % 3], 0.8, votes);
+  // two lines must say the same: of this picture, or of this one and one just before it
+  const s = eanBest(votes), was = sc.one;
+  sc.one = s ? { s: s, at: Date.now() } : was;
+  return s && (votes[s] > 1 || (was && was.s === s && Date.now() - was.at < 1500)) ? s : '';
+}
+
+// ---- figures and shelves, the same as in the app
+function foldEv(list) {
+  const off = {}, fix = {};
+  let parts = [];
+  list.forEach(v => { if (v.how === 'off') off[v.ref] = true; else if (v.how === 'fix') fix[v.ref] = v; });
+  list.forEach(v => {
+    if (v.how === 'off' || v.how === 'fix' || off[v.id]) return;
+    if (v.how === 'set') parts = [];
+    const x = fix[v.id] || v;
+    parts.push({ id: v.id, shelf: x.shelf, q: x.q, who: x.who, t: x.t, note: x.note, name: x.name, unit: x.unit, pend: !!(v.pend || x.pend) });
+  });
+  return parts;
+}
+const shelfOf = v => String(v || '').replace(/\s*[,;|=]+\s*/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+const shelfKey = v => low(v).replace(/[\s.,;]+/g, ' ').trim().replace(/(\D) /g, '$1').replace(/ (\D)/g, '$1');
+// a shelf that is there already is written the way it was written first
+const shelfSame = v => { const s = shelfOf(v), k = shelfKey(s); return s ? S.shelves.concat(S.rows.map(r => r.shelf)).filter(x => x && shelfKey(x) === k)[0] || s : ''; };
+function qParse(text) {
+  let s = String(text).replace(/[\u00a0\u202f]/g, ' ').trim();
+  if (!s) return { err: 'Впишіть, скільки є. Немає жодної — 0.', empty: true };
+  if (/^\d{1,3}( \d{3})+([.,]\d+)?$/.test(s)) s = s.replace(/ /g, '');
+  s = s.replace(/\s*([+*×хx])\s*/gi, (m, a) => a === '+' ? '+' : '*');
+  if (/\s/.test(s)) return { err: 'Зайвий пробіл у числі «' + s + '».' };
+  if (/^\d{8,}$/.test(s)) return { err: 'Це схоже на штрихкод, а не на кількість.' };
+  if (/^\d{7}$/.test(s)) return { err: 'Це схоже на код 1С, а не на кількість.' };
+  if (/[-–−]/.test(s)) return { err: 'Кількість не може бути меншою за нуль.' };
+  let v = 0;
+  for (const t of s.split('+')) {
+    let m = 1;
+    for (const f of t.split('*')) {
+      if (!/^\d+([.,]\d+)?$/.test(f)) return { err: 'Не розумію «' + s + '». Можна так: 12 або 0,5 або 95*500+420.' };
+      m *= +f.replace(',', '.');
+    }
+    v += m;
+  }
+  v = r4(v);
+  return v > BIG_Q ? { err: 'Це понад мільйон: перевірте число.' } : { v: v, sum: /[+*]/.test(s) };
+}
+const WHOLE = /^(шт|комплект|упак|бут|бл|пар)/i;
+
+// ---- the counts
+const left = () => S.rows.filter(r => !r.got);
+// what is not given to the app yet; another tab of this page may have given it meanwhile
+function rowsLoad() {
+  const l = store.keys('q.').map(k => store.json(k)).filter(x => x && x.id && x.code), have = {};
+  l.forEach(x => { have[x.id] = 1; });
+  S.rows.forEach(r => { if (!r.got && !have[r.id] && !r.mem) r.got = true; have[r.id] = 1; });
+  l.forEach(x => { if (!S.rows.some(r => r.id === x.id)) S.rows.push(x); });
+  S.rows.sort((a, b) => a.at - b.at);
+}
+function put(r) {
+  S.rows.push(r);
+  if (!store.set('q.' + r.id, JSON.stringify(r))) { r.mem = true; say('Цей браузер не зберігає дані (приватне вікно). Не закривайте вкладку, доки підрахунки не передано.', true); }
+}
+// an item as it is now: by what the app told and by what is counted here and not given yet
+function view(c) {
+  const m = S.cnt[c], it = S.items && S.items[c], mine = S.rows.filter(r => r.code === c && !r.got && r.inv === S.id && !(m && m[0].some(p => p[0] === r.id))), own = S.rows.filter(r => r.code === c && r.name).slice(-1)[0];
+  const parts = foldEv((m ? m[0] : []).map(p => ({ id: p[0], how: 'add', q: p[1], shelf: p[2], who: p[3], t: p[4] })).concat(mine.map(r => ({ id: r.id, how: r.how || 'add', ref: r.ref, q: r.q, shelf: r.shelf, who: S.who || 'ви', t: r.at }))));
+  return { c: c, name: it ? it[0] : m && m[3] ? m[3] : own ? own.name : '', unit: it ? it[1] : m && m[4] ? m[4] : own ? own.unit : '', known: S.items ? !!it : null, parts: parts, fact: r4(parts.reduce((s, p) => s + p.q, 0)),
+    last: mine.length ? mine[mine.length - 1].id : m ? m[1] : '', one: m ? m[2] : undefined, told: !mine.length };
+}
+const title = v => v.name || 'Код 1С ' + v.c;
+const partLi = (p, u) => '<li><b>' + esc(fmtN(p.q)) + '</b> ' + esc(u) + (p.shelf ? ' · ' + esc(p.shelf) : '') + ' <span class="muted">· ' + esc(p.who) + ', ' + esc(fmtTs(p.t)) + '</span></li>';
+
+function say(t, bad) { const m = $('#msg'); m.textContent = t; m.className = bad ? 'bad' : ''; if (bad) beep(true); }
+function beep(bad) {
+  try { if (navigator.vibrate) navigator.vibrate(bad ? [70, 60, 70] : 50); } catch (e) { /* silent */ }
+  try {
+    const a = S.au || (S.au = new (window.AudioContext || window.webkitAudioContext)()), o = a.createOscillator(), g = a.createGain();
+    if (a.state === 'suspended') { a.resume(); return; }
+    o.frequency.value = bad ? 300 : 1200; g.gain.value = 0.08;
+    o.connect(g); g.connect(a.destination);
+    o.start(); o.stop(a.currentTime + (bad ? 0.3 : 0.09));
+  } catch (e) { /* no sound */ }
+}
+function shelfSet(v) { S.shelf = shelfOf(v); $('#shelf').value = S.shelf; $('#shx').hidden = !S.shelf; if (S.shelf) store.set('shelf', JSON.stringify({ at: Date.now(), p: S.shelf })); else store.del('shelf'); }
+
+// ---- the card: how many there are of the item whose label was read. What is typed is kept, so it opens again if the page was closed
+function cardOpen(c, fix) {
+  const p = fix ? view(c).parts.filter(x => x.id === fix)[0] : null;
+  if (fix && !p) return say('Цей запис уже змінено. Подивіться в додатку, вкладка «Пораховане».', true);
+  S.card = { c: c, inv: S.id, q: p ? String(p.q).replace('.', ',') : '', p: p ? p.shelf : S.shelf, nm: '', un: 'Шт', fix: fix || '' };
+  say(''); cardDraw(true);
+}
+function cardKeep() {
+  const o = S.card;
+  ['q', 'p', 'nm', 'un'].forEach(k => { const f = $('#c' + k); if (f) o[k] = f.value; });
+  if (o.q.trim()) store.set('d', JSON.stringify(Object.assign({ at: Date.now() }, o))); else store.del('d');
+}
+function cardDraw(fresh) {
+  const o = S.card, v = view(o.c), n = v.parts.length, a = document.activeElement, was = a && a.closest && a.closest('#cin') ? a.id : '', strange = v.known === false && !n && v.one === undefined;
+  const d = n && v.one !== undefined && v.one !== null ? r4(v.fact - v.one) : null;
+  $('#cin').innerHTML = '<h3>' + esc(title(v)) + '</h3><div class="small muted">код 1С ' + esc(o.c) + (v.unit ? ' · ' + esc(v.unit) : '') + '</div>' +
+    (S.shut ? '<p class="neg"><b>Інвентаризацію закрито:</b> записати вже не можна.</p>' : '') +
+    (v.known === null && !v.name ? '<div class="small warn">Назви немає, бо додаток ще не відповів. Рахувати можна: назву він підставить за кодом.</div>' : '') +
+    (strange ? '<div class="small warn">Цього коду немає у звіті 1С. Перевірте цифри; якщо код правильний, перепишіть назву з етикетки.</div><div class="two"><label class="fld">Назва<input id="cnm" maxlength="200" autocomplete="off" value="' + esc(o.nm) + '"></label><label class="fld">Од.<input id="cun" maxlength="20" autocomplete="off" value="' + esc(o.un) + '"></label></div>' : '') +
+    (n && !o.fix ? '<div style="margin-top:6px"><b class="warn">Уже пораховано: ' + esc(fmtN(v.fact)) + ' ' + esc(v.unit) + '</b>' + (d === null ? '' : ' <span class="muted">· в 1С ' + esc(fmtN(v.one)) + '</span>') + '</div><ul class="parts">' + v.parts.map(p => partLi(p, v.unit)).join('') + '</ul>' : '') +
+    '<label class="fld">Полиця<input id="cp" list="shl" maxlength="40" autocomplete="off" enterkeyhint="next" value="' + esc(o.p) + '"></label>' +
+    '<div class="fct"><label class="fld">' + (o.fix ? 'Правильна кількість' : n ? 'Скільки нарахували зараз' : 'Скільки є') + (v.unit ? ', ' + esc(v.unit) : '') + '<input id="cq" inputmode="decimal" enterkeyhint="done" autocomplete="off" value="' + esc(o.q) + '"></label>' +
+    '<button data-ins="+" aria-label="Плюс">+</button><button data-ins="*" aria-label="Помножити">×</button></div><div id="cv" class="muted"></div><div id="cerr"></div><div class="btns" id="cbt"></div>';
+  $('#card').hidden = false;
+  cardSee();
+  const f = (was && $('#' + was)) || (fresh && $('#cq'));
+  if (f) { f.focus({ preventScroll: true }); if (fresh) f.select(); }
+}
+// what the figure typed means, and what will come of it
+function cardSee() {
+  const o = S.card, v = view(o.c), p = qParse($('#cq').value), out = [], u = v.unit || o.un, n = v.parts.length, k = shelfKey(shelfOf($('#cp').value));
+  if (p.err) { if (!p.empty) out.push('<span class="neg">' + esc(p.err) + '</span>'); } else {
+    if (p.sum || p.v >= 1000 || /[.,]/.test($('#cq').value)) out.push('= <b>' + esc(fmtN(p.v)) + '</b> ' + esc(u));
+    if (p.v % 1 && WHOLE.test(u)) out.push('<span class="warn">Одиниця — ' + esc(u) + ', а число дробове. Перевірте.</span>');
+  }
+  $('#cv').innerHTML = out.join(' ');
+  const will = x => p.err ? '' : ': буде ' + esc(fmtN(r4(x))), same = k && n > 1 ? v.parts.filter(x => shelfKey(x.shelf) === k) : [], b = (how, t, ref, cls) => '<button data-save="' + how + '"' + (ref ? ' data-ref="' + esc(ref) + '"' : '') + ' class="' + (cls || '') + '">' + t + '</button>';
+  $('#cbt').innerHTML = (S.shut ? '' : o.fix ? b('fix', 'Записати', o.fix, 'pri') + b('off', o.sure ? 'Точно скасувати запис?' : 'Скасувати запис', o.fix) :
+    !n ? b('', 'Записати', '', 'pri') : b('add', 'Додати' + will(v.fact + p.v), '', 'pri') + b('set', 'Замінити все' + will(p.v), '', 'pri') + (same.length === 1 ? b('fix', 'Замінити лише ' + esc(same[0].shelf) + will(v.fact - same[0].q + p.v), same[0].id) : '')) +
+    '<button data-close="1">' + (n && !o.fix ? 'Нічого не міняти' : 'Закрити') + '</button>';
+}
+function cardErr(t) { $('#cerr').textContent = t; beep(true); }
+function cardClose() {
+  const c = S.card && S.card.c;
+  S.card = null; store.del('d'); $('#card').hidden = true; $('#cin').innerHTML = '';
+  // the same label may be in the frame still
+  if (c) S.seen[c] = Date.now();
+  draw();
+}
+function save(how, ref) {
+  cardKeep();
+  const o = S.card, v = view(o.c), off = how === 'off', p = off ? { v: 0 } : qParse(o.q), n = v.parts.length;
+  if (S.shut) return cardErr('Інвентаризацію закрито: записати вже не можна.');
+  if (p.err) { cardErr(p.err); return $('#cq').focus(); }
+  if (n && !how) return cardErr('Виберіть: додати до порахованого чи замінити.');
+  if (off && !o.sure) { o.sure = true; return cardSee(); }
+  const nm = $('#cnm') ? o.nm.replace(/\s+/g, ' ').trim() : v.name, un = $('#cun') ? o.un.trim() : v.unit;
+  if ($('#cnm') && !nm) { cardErr('Впишіть назву з етикетки.'); return $('#cnm').focus(); }
+  if (v.known === false && !p.v && !off && (v.one === undefined || v.one === null)) return cardErr('Кількість має бути більше нуля.');
+  const sh = shelfSame(o.p);
+  put({ id: newId(), inv: S.id, code: o.c, name: nm, unit: un, q: p.v, how: how || '', ref: ref || '', shelf: sh, seen: v.last, at: Date.now() });
+  if (!o.fix) shelfSet(sh);
+  S.on = o.c;
+  cardClose(); beep(); send(); link();
+}
+
+// ---- the list under the camera: what was counted last in big figures, then the rest
+function draw() {
+  const v = S.on ? view(S.on) : null, l = S.rows.filter(r => r.inv === S.id || !S.id).slice().reverse();
+  let h = S.ask.length ? '<div class="ask">Потрібна відповідь у додатку: ' + S.ask.length + '. Натисніть «Готово» і відповідайте там.</div>' : '';
+  if (v) {
+    const d = v.one === undefined || v.one === null ? null : r4(v.fact - v.one), cls = !v.parts.length || d === null ? '' : d ? 'ne' : 'eq', my = l.filter(r => r.code === v.c)[0], p = my && v.parts.filter(x => x.id === my.id || x.id === my.ref)[0];
+    h += '<div class="box on"><b>' + esc(title(v)) + '</b><div class="small muted">код 1С ' + esc(v.c) + (my ? ' · ' + state(my) : '') + '</div>' +
+      (!v.parts.length ? '<p class="warn">Запис скасовано: позиція знову не порахована.</p>' : '<div class="big"><div><span>В 1С</span><b>' + (v.one === undefined ? '…' : v.one === null ? 'немає' : esc(fmtN(v.one))) + '</b></div><div class="' + cls + '"><span>Факт</span><b>' + esc(fmtN(v.fact)) + '</b></div><div class="' + cls + '"><span>Різниця</span><b>' + (v.one === undefined ? '…' : d === null ? '+' + esc(fmtN(v.fact)) : d === 0 ? '✓' : (d > 0 ? '+' : '−') + esc(fmtN(Math.abs(d)))) + '</b></div></div>') +
+      (v.parts.length > 1 ? '<ul class="parts">' + v.parts.map(x => partLi(x, v.unit)).join('') + '</ul>' : '') +
+      (v.one === undefined && v.parts.length ? '<div class="small muted">Залишок 1С з\'явиться, коли додаток відповість.</div>' : d ? '<div class="small warn">Не збігається з 1С. Подивіться, чи немає цієї позиції ще десь, або перерахуйте.</div>' : '') +
+      (p ? '<button class="lnk" data-fix="' + esc(p.id) + '" data-c="' + esc(v.c) + '">Виправити</button>' : '') + '</div>';
+  }
+  const HOW = { add: 'додано', set: 'замінено все', fix: 'виправлено', off: 'скасовано' };
+  if (l.length > (v ? 1 : 0)) h += '<div class="plh">Пораховано звідси: ' + l.length + '</div>' + l.slice(0, 40).map(r => '<div class="row"><div>' + esc(r.name || title(view(r.code))) + '<div class="small muted">код ' + esc(r.code) + (r.shelf ? ' · ' + esc(r.shelf) : '') + (HOW[r.how] ? ' · ' + HOW[r.how] : '') + ' · ' + state(r) + '</div></div><b>' + (r.how === 'off' ? '—' : esc(fmtN(r.q))) + '</b></div>').join('');
+  $('#res').innerHTML = h;
+  const n = left().length;
+  $('#done').textContent = n ? 'Готово (ще передати: ' + n + ')' : 'Готово: повернутись у додаток';
+}
+function state(r) { return S.ask.indexOf(r.id) >= 0 ? '<b class="neg">! відповідь у додатку</b>' : !r.got ? '<b class="warn">збережено тут, передаю</b>' : S.wait.indexOf(r.id) >= 0 ? (S.net ? '<b class="warn">в додатку, чекає зв\'язку</b>' : 'записую…') : '<b class="eq">✓ записано</b>'; }
+
+// ---- the camera
+async function cam() {
+  if (S.stream || S.opening || $('#work').hidden) return;
+  const md = navigator.mediaDevices, no = t => { $('#scbox').hidden = true; $('#scno').hidden = false; $('#scno').innerHTML = '<b>Камера не відкрилась.</b> ' + esc(t) + ' Код можна вписати від руки.<br><button id="again" style="margin-top:8px">Спробувати ще</button>'; };
+  if (!md || !md.getUserMedia) return no('Цей браузер її не підтримує.');
+  S.opening = true;
+  let st = null, err = null;
+  try { st = await md.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } }); } catch (e) { err = e; }
+  S.opening = false;
+  if (err) return no(err.name === 'NotAllowedError' ? 'Дозвольте її для цієї сторінки: значок біля адреси → «Дозволи» → «Камера».' : err.name === 'NotFoundError' ? 'На цьому пристрої її немає.' : err.name === 'NotReadableError' ? 'Її тримає інша програма.' : String(err.message || err.name) + '.');
+  S.stream = st;
+  if (document.hidden || $('#work').hidden) return stop();
+  const v = $('#scv'), tr = st.getVideoTracks()[0];
+  $('#scbox').hidden = false; $('#scno').hidden = true;
+  v.srcObject = st;
+  try { await v.play(); } catch (e) { /* it plays when the first picture comes */ }
+  try { $('#sclt').hidden = !(tr.getCapabilities && tr.getCapabilities().torch); } catch (e) { /* no torch */ }
+  // the screen does not go dark while the labels are read
+  try { S.wake = await navigator.wakeLock.request('screen'); } catch (e) { /* not there */ }
+  tick();
+}
+function stop() {
+  clearTimeout(S.t);
+  if (S.stream) S.stream.getTracks().forEach(t => t.stop());
+  S.stream = null; S.lit = false;
+  try { if (S.wake) S.wake.release(); } catch (e) { /* gone */ }
+  S.wake = null;
+}
+function hint(t) { const e = $('#scst'); if (e.textContent !== t) e.textContent = t; }
+function tick() {
+  if (!S.stream) return;
+  const v = $('#scv'), a = document.activeElement, off = !!S.card || !!(a && a.tagName === 'INPUT'), next = ms => { clearTimeout(S.t); S.t = setTimeout(tick, ms); };
+  $('#scbox').classList.toggle('off', off);
+  if (off) { hint(S.card ? 'Пауза' : 'Пауза: торкніться тут, щоб сканувати далі'); return next(200); }
+  if (!(S.maker > Date.now() - 2500)) hint('Наведіть рамку на штрихкод етикетки 1С');
+  if (!v.videoWidth) return next(200);
+  scanFrame(S.sc, v).then(s => { if (s && S.stream && !S.card) read(s); }, () => { /* the next picture */ }).then(() => { if (S.stream) next(60); });
+}
+// the same label is read once more only after it was out of the frame for GAP
+function read(s) {
+  const c = eanC1(s), now = Date.now();
+  if (!c) { S.maker = now; return hint(s.charAt(0) === '2' ? 'Штрихкод ' + s + ' — не етикетка 1С' : 'Це штрихкод виробника. Наведіть на етикетку 1С'); }
+  const was = S.seen[c] || 0;
+  S.seen[c] = now;
+  if (now - was >= GAP) { beep(); cardOpen(c); }
+}
+
+// ---- the app
+const okOrigin = o => /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(o) || /^http:\/\/localhost(:\d+)?$/.test(o);
+const app = () => { try { return window.opener && !window.opener.closed ? window.opener : null; } catch (e) { return null; } };
+// «ready»: the page is open, the app answers with the names («hi»); there is nothing to hide in this message, so it may go before the address of the app is known
+function hello() { const a = app(); if (a) try { a.postMessage({ k: 'invent', t: 'ready' }, S.peer || '*'); } catch (e) { /* once more later */ } }
+// the counts the app has not got yet, or a word that this page is here: the app answers what has changed
+function send() {
+  const a = app(), l = left();
+  if (!a || !S.peer) return;
+  try { a.postMessage(l.length ? { k: 'invent', t: 'ev', list: l } : { k: 'invent', t: 'ping' }, S.peer); } catch (e) { return; }
+  if (S.alive >= S.sent) S.sent = Date.now();
+}
+const quiet = () => S.sent > S.alive && Date.now() - S.sent > 5000;
+function link() {
+  const n = left().length, e = $('#lnk'), here = n ? ' Збережено тут: ' + n + '.' : '';
+  let t = '', bad = true;
+  if (!app()) t = 'Немає зв\'язку з додатком.' + here + ' Рахуйте далі, а потім натисніть «Сканувати» в додатку: усе передасться саме.';
+  else if (!S.peer) t = 'З\'єднуюсь із додатком…' + here;
+  else if (quiet()) t = 'Додаток заснув.' + here + ' Рахуйте далі: усе передасться, коли повернетесь у його вкладку.';
+  else { bad = false; t = [S.who, S.T ? 'пораховано ' + fmtN(S.T.done) + ' з ' + fmtN(S.T.need) : ''].filter(Boolean).join(' · '); }
+  e.textContent = t + (bad ? '' : ' · версія ' + V); e.className = 'small' + (bad ? ' bad' : '');
+}
+window.addEventListener('message', e => {
+  const m = e.data;
+  if (!m || m.k !== 'invent' || e.source !== app() || !okOrigin(e.origin)) return;
+  if (m.t !== 'hi' && m.t !== 'upd') return;
+  S.alive = Date.now(); S.peer = e.origin;
+  if (m.t === 'hi') {
+    const first = !S.items;
+    S.id = m.id; S.items = {}; S.cnt = m.cnt || {}; S.shut = !!m.shut; S.who = m.who || ''; S.shelves = Array.isArray(m.shelves) ? m.shelves : [];
+    (m.items || []).forEach(x => { S.items[x[0]] = [x[1], x[2]]; });
+    $('#ttl').textContent = m.wh + (m.trial ? ' (пробна)' : '') + ', звіт 1С на ' + m.date;
+    $('#shl').innerHTML = S.shelves.map(p => '<option value="' + esc(p) + '">').join('');
+    if (first && !S.shelf && !$('#shelf').value && m.shelf) shelfSet(m.shelf);
+  } else Object.keys(m.cnt || {}).forEach(c => { if (m.cnt[c]) S.cnt[c] = m.cnt[c]; else delete S.cnt[c]; });
+  S.wait = m.wait || []; S.ask = m.ask || []; S.net = !!m.net; S.T = m.T || S.T;
+  const had = left().length;
+  (m.got || []).forEach(id => { const r = S.rows.filter(x => x.id === id)[0]; if (r) r.got = true; store.del('q.' + id); });
+  const n = left().length;
+  link(); draw();
+  if (S.card) { cardKeep(); if (m.t === 'hi' || (m.cnt && S.card.c in m.cnt)) cardDraw(); }
+  if (m.t === 'hi' && n) send();
+  if (!$('#end').hidden && had && !n) finish();
+});
+function end(h) { stop(); $('#work').hidden = true; $('#foot').hidden = true; $('#end').hidden = false; $('#end').innerHTML = h; }
+function work() { $('#end').hidden = true; $('#work').hidden = false; $('#foot').hidden = false; draw(); link(); cam(); }
+function finish() {
+  end('<b class="eq">Усе передано в додаток.</b><div style="margin-top:6px">Якщо ця вкладка не закрилась сама, закрийте її й поверніться в додаток.</div>' + (S.ask.length ? '<div class="ask">Там потрібна ваша відповідь: ' + S.ask.length + '.</div>' : '') + '<button id="more">Сканувати далі</button>');
+  window.close();
+}
+function done() {
+  if (!left().length) return finish();
+  send();
+  end('Передаю в додаток…');
+  clearTimeout(S.wt);
+  S.wt = setTimeout(() => { if (left().length && !$('#end').hidden) lost(); }, 2500);
+}
+function lost() {
+  const a = app();
+  end('<b>Ще не передано: ' + left().length + '.</b> Вони збережені на цьому пристрої й не зникнуть.<div style="margin-top:6px">' + (a ? 'Додаток заснув. Поверніться в його вкладку: усе передасться само. Якщо ні, натисніть там «Сканувати».' : 'Відкрийте додаток, вкладка «Рахувати», і натисніть «Сканувати»: усе передасться само.') +
+    '</div><button class="pri" id="more">Сканувати далі</button><button id="copy">Копіювати список</button><div class="small muted" id="cpd" style="margin-top:8px">«Копіювати список» — запасний шлях: вставте скопійоване в додатку в поле пошуку. Двічі нічого не запишеться.</div>');
+}
+function copy() {
+  const n = left().length, t = 'INVENT1 ' + JSON.stringify(left()), said = () => { $('#cpd').textContent = 'Скопійовано: ' + n + '. Вставте в додатку, вкладка «Рахувати», у поле пошуку.'; };
+  const old = () => {
+    const ta = document.createElement('textarea');
+    ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    if (ok) said(); else $('#cpd').textContent = 'Виділіть і скопіюйте: ' + t;
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(said, old); else old();
+}
+
+// ---- events
+function typed() {
+  const el = $('#code'), v = el.value.replace(/\s/g, ''), z = v.padStart(7, '0'), c = eanC1(v) || (/^\d{7}$/.test(v) ? v : /^\d{1,6}$/.test(v) && S.items && S.items[z] ? z : '');
+  if (!c) return say(!v ? 'Впишіть код 1С — 7 цифр з етикетки.' : v.length === 13 ? 'Це не штрихкод етикетки 1С.' : 'Код 1С має бути з 7 цифр, з нулями спереду (напр. 0043895).', true);
+  el.value = ''; el.blur();
+  cardOpen(c);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) { if (e.target.closest('#scbox') && document.activeElement) document.activeElement.blur(); return; }
+  if (b.dataset.save !== undefined) save(b.dataset.save, b.dataset.ref);
+  else if (b.dataset.close) cardClose();
+  else if (b.dataset.ins) { const f = $('#cq'), i = f.selectionStart === null ? f.value.length : f.selectionStart; f.value = f.value.slice(0, i) + b.dataset.ins + f.value.slice(f.selectionEnd || i); f.focus(); f.setSelectionRange(i + 1, i + 1); cardKeep(); cardSee(); }
+  else if (b.dataset.fix) cardOpen(b.dataset.c, b.dataset.fix);
+  else if (b.id === 'shx') { shelfSet(''); say('Полицю стерто: далі без полиці.'); }
+  else if (b.id === 'add') typed();
+  else if (b.id === 'done') done();
+  else if (b.id === 'copy') copy();
+  else if (b.id === 'more') work();
+  else if (b.id === 'again') { $('#scno').hidden = true; $('#scbox').hidden = false; cam(); }
+  else if (b.id === 'sclt') { const tr = S.stream && S.stream.getVideoTracks()[0]; if (tr) tr.applyConstraints({ advanced: [{ torch: !S.lit }] }).then(() => { S.lit = !S.lit; }, () => { b.hidden = true; }); }
+});
+document.addEventListener('input', e => { if (S.card && e.target.closest('#cin')) { S.card.sure = false; cardKeep(); cardSee(); $('#cerr').textContent = ''; } });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && S.card) return cardClose();
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+  e.preventDefault();
+  const id = e.target.id;
+  if (id === 'code') typed(); else if (id === 'cq') save(S.card.fix ? 'fix' : '', S.card.fix); else if (S.card) $('#cq').focus(); else e.target.blur();
+});
+document.addEventListener('change', e => { if (e.target.id === 'shelf') { shelfSet(shelfSame(e.target.value)); say(S.shelf ? 'Полиця «' + S.shelf + '»: скануйте все, що на ній.' : 'Далі без полиці.'); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return stop(); rowsLoad(); draw(); link(); send(); if ($('#scno').hidden) cam(); });
+window.addEventListener('pagehide', stop);
+// «Сканувати» was pressed again while this tab was open: the app may be another one now
+window.addEventListener('hashchange', () => { start(); if ($('#work').hidden) work(); });
+
+// the address is #inventory.time.version of the app; what stands after # does not go to the server of the page
+function start() {
+  try { S.id = decodeURIComponent(location.hash.slice(1).split('.')[0]) || S.id; } catch (e) { /* the app will tell */ }
+  S.peer = ''; S.sent = S.alive = 0;
+  rowsLoad(); draw(); link(); hello();
+}
+// the shelf that was being counted a moment ago, and the card that was left open
+const sh0 = store.json('shelf'), d0 = store.json('d');
+if (sh0 && Date.now() - sh0.at < 3 * 3600e3) shelfSet(sh0.p);
+start();
+if (d0 && d0.inv === S.id && Date.now() - d0.at < 12 * 3600e3) { S.card = d0; d0.sure = false; cardDraw(true); }
+setInterval(() => { if (!S.peer) hello(); link(); }, 1000);
+setInterval(() => { if (S.peer && !document.hidden) send(); }, 12000);
+cam();
+</script>
+</body>
+</html>
